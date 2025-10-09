@@ -19,14 +19,10 @@ jobs:
           node-version: 22
 
       - name: Install dependencies
-        run: |
-          cd autopost
-          npm install
+        run: npm install
 
       - name: Run autopost
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
-        run: |
-          cd autopost
-          node post.js
+        run: node post.js
