@@ -1,8 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import dotenv from 'dotenv';
+import fetch from 'node-fetch';
 
-dotenv.config(); // Загружаем переменные из .env
+dotenv.config();
 
 const TELEGRAM_TOKEN = process.env.TELEGRAM_TOKEN;
 const CHAT_ID = process.env.CHAT_ID;
@@ -16,38 +17,31 @@ const postsDir = path.join(process.cwd(), 'posts');
 const stateDir = path.join(process.cwd(), 'state');
 const stateFile = path.join(stateDir, 'last.txt');
 
-// Проверка наличия папки posts
 if (!fs.existsSync(postsDir)) {
   console.error('Ошибка: папка posts не найдена.');
   process.exit(1);
 }
 
-// Получаем список файлов Markdown и сортируем
 const files = fs.readdirSync(postsDir).filter(f => f.endsWith('.md')).sort();
-
 if (files.length === 0) {
-  console.error('Ошибка: нет файлов для публикации в папке posts.');
+  console.error('Ошибка: нет файлов для публикации.');
   process.exit(1);
 }
 
-// Создаем папку state, если нет
 if (!fs.existsSync(stateDir)) {
   fs.mkdirSync(stateDir, { recursive: true });
 }
 
-// Получаем последний индекс
 let lastIndex = 0;
 if (fs.existsSync(stateFile)) {
   const content = fs.readFileSync(stateFile, 'utf8');
   lastIndex = parseInt(content, 10) || 0;
 }
 
-// Берем следующий пост
 const nextIndex = lastIndex % files.length;
 const nextPostPath = path.join(postsDir, files[nextIndex]);
 const nextPost = fs.readFileSync(nextPostPath, 'utf8');
 
-// Отправка в Telegram
 const url = `https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage`;
 
 fetch(url, {
@@ -56,11 +50,12 @@ fetch(url, {
   body: JSON.stringify({
     chat_id: CHAT_ID,
     text: nextPost,
-    parse_mode: 'Markdown'
+    // parse_mode: 'MarkdownV2' // можно включить, если нет спецсимволов
   })
 })
   .then(res => res.json())
   .then(data => {
+    console.log('Ответ Telegram:', data);
     if (data.ok) {
       console.log('Пост успешно отправлен:', files[nextIndex]);
       fs.writeFileSync(stateFile, (nextIndex + 1).toString());
