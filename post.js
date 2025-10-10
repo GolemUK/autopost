@@ -1,79 +1,50 @@
 import fs from 'fs';
 import path from 'path';
-import dotenv from 'dotenv';
+import TelegramBot from 'node-telegram-bot-api';
+import matter from 'gray-matter';
 
-dotenv.config();
+const token = process.env.TELEGRAM_TOKEN;
+const chatId = process.env.TELEGRAM_CHAT_ID;
+const bot = new TelegramBot(token, { polling: false });
 
-const TELEGRAM_TOKEN = process.env.TELEGRAM_TOKEN;
-const CHAT_ID = process.env.CHAT_ID;
+const postsDir = './posts';
+const sentDir = './sent';
 
-if (!TELEGRAM_TOKEN || !CHAT_ID) {
-  console.error('Ошибка: TELEGRAM_TOKEN или CHAT_ID не задан.');
-  process.exit(1);
+// Безопасное экранирование Markdown
+function escapeMarkdown(text) {
+  return text
+    // не трогаем жирный текст
+    .replace(/(?!\*\*)([*_`~>#+=|{}.!-])/g, '\\$1');
 }
 
-const postsDir = path.join(process.cwd(), 'posts');
-const stateDir = path.join(process.cwd(), 'state');
-const stateFile = path.join(stateDir, 'last.txt');
+// Загружаем список уже опубликованных постов
+if (!fs.existsSync(sentDir)) fs.mkdirSync(sentDir);
+const sentPosts = new Set(fs.readdirSync(sentDir));
 
-// Проверяем наличие папки с постами
-if (!fs.existsSync(postsDir)) {
-  console.error('Ошибка: папка posts не найдена.');
-  process.exit(1);
-}
+async function sendNextPost() {
+  const files = fs.readdirSync(postsDir)
+    .filter(file => file.endsWith('.md'))
+    .sort();
 
-const files = fs.readdirSync(postsDir)
-  .filter(f => f.endsWith('.md'))
-  .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  for (const file of files) {
+    if (sentPosts.has(file)) continue;
 
-if (files.length === 0) {
-  console.error('Ошибка: нет файлов в папке posts.');
-  process.exit(1);
-}
+    const filePath = path.join(postsDir, file);
+    const content = fs.readFileSync(filePath, 'utf-8');
+    const { data, content: body } = matter(content);
 
-// Создаем папку state при необходимости
-if (!fs.existsSync(stateDir)) {
-  fs.mkdirSync(stateDir, { recursive: true });
-  console.log('Создана папка state');
-}
+    const text = escapeMarkdown(body.trim());
 
-// Загружаем индекс последнего поста
-let lastIndex = -1;
-if (fs.existsSync(stateFile)) {
-  const content = fs.readFileSync(stateFile, 'utf8').trim();
-  lastIndex = parseInt(content, 10);
-}
+    try {
+      await bot.sendMessage(chatId, text, { parse_mode: 'Markdown' });
+      console.log(`✅ Отправлен пост: ${file}`);
 
-// Определяем следующий пост
-const nextIndex = lastIndex + 1;
-if (nextIndex >= files.length) {
-  console.log('✅ Все посты опубликованы. Новых нет.');
-  process.exit(0);
-}
-
-const nextFile = files[nextIndex];
-const postPath = path.join(postsDir, nextFile);
-const postContent = fs.readFileSync(postPath, 'utf8');
-
-// Отправляем в Telegram
-const url = `https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage`;
-
-fetch(url, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({
-    chat_id: CHAT_ID,
-    text: postContent,
-    parse_mode: 'Markdown'
-  })
-})
-  .then(res => res.json())
-  .then(data => {
-    if (data.ok) {
-      console.log(`✅ Успешно отправлен пост: ${nextFile}`);
-      fs.writeFileSync(stateFile, nextIndex.toString());
-    } else {
-      console.error('Ошибка при отправке поста:', data.description);
+      fs.writeFileSync(path.join(sentDir, file), '');
+      break;
+    } catch (error) {
+      console.error(`❌ Ошибка при отправке ${file}:`, error.message);
     }
-  })
-  .catch(err => console.error('Ошибка fetch:', err));
+  }
+}
+
+sendNextPost();
